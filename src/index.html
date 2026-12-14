@@ -17,7 +17,6 @@
   .account{background:#18211b;border-color:#26322a}
   .account.active{border-color:#35e0a1;background:#1b2a20}
   .account b{display:block;font-size:14px}.account span{color:#93a698;font-size:12px}
-  .add{margin:12px;padding:12px;border:0;border-radius:10px;background:#35e0a1;color:#07130c;font-weight:700;cursor:pointer}
   main{flex:1;display:flex;flex-direction:column;min-width:0}
   .topbar{height:58px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid #26322a;background:#151d18}
   .topbar b{font-size:15px}.topbar span{color:#93a698;font-size:12px}
@@ -26,7 +25,7 @@
   .topbar button.danger{color:#ffb4a2}
   #views{flex:1;position:relative;background:#fff}
   .empty{position:absolute;inset:0;display:grid;place-items:center;background:#101613;color:#93a698;text-align:center;padding:30px}
-  dialog{background:#18211b;color:#eef3ee;border:1px solid #2e4234;border-radius:14px;padding:22px;width:360px}
+  dialog{margin:auto;max-width:calc(100vw - 32px);background:#18211b;color:#eef3ee;border:1px solid #2e4234;border-radius:14px;padding:22px;width:360px}
   dialog::backdrop{background:rgba(0,0,0,.6)}
   dialog h3{margin-bottom:14px}
   dialog label{display:block;font-size:12px;color:#93a698;margin:12px 0 5px}
@@ -46,7 +45,6 @@
   </nav>
   <div class="section">Akun</div>
   <div id="accounts"></div>
-  <button class="add" id="addAccount" type="button">+ Tambah Akun</button>
 </aside>
 <main>
   <div class="topbar">
@@ -56,7 +54,7 @@
     <button id="logout" type="button">Logout Akun Ini</button>
     <button id="remove" class="danger" type="button">Hapus Akun</button>
   </div>
-  <div id="views"><div class="empty" id="empty">Klik <b>&nbsp;+ Tambah Akun&nbsp;</b> untuk membuat sheet akun pertama.<br>Login dan chat dilakukan langsung di dalam Room Chat ini.</div></div>
+  <div id="views"><div class="empty" id="empty">Klik <b>&nbsp;Control Account&nbsp;</b> untuk membuat sheet akun pertama.<br>Login dan chat dilakukan langsung di dalam Room Chat ini.</div></div>
 </main>
 
 <dialog id="addDialog">
@@ -101,11 +99,13 @@ function esc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
 
 
 // Pengganti notifikasi bawaan WebView2: notifikasi itu muncul di belakang
-// child webview akun sehingga layar terasa macet. Dialog ini menutup webview
-// akun dulu, lalu membukanya lagi setelah dialog selesai.
-function showMessage(title, text, withCancel) {
+// child webview akun sehingga layar terasa macet. Dialog ini menyembunyikan
+// webview akun dulu (tidak ditutup, jadi tidak reload), lalu menampilkannya
+// lagi setelah dialog selesai. restore=false dipakai konfirmasi logout/hapus
+// supaya halaman akun tidak muncul lagi sebelum penghapusan dijalankan.
+function showMessage(title, text, withCancel, restore = true) {
   return new Promise(async resolve => {
-    try { await invoke('close_account'); } catch (e) {}
+    try { await invoke('hide_account'); } catch (e) {}
     shownId = null;
     const d = document.getElementById('msgDialog');
     document.getElementById('msgTitle').textContent = title;
@@ -115,16 +115,16 @@ function showMessage(title, text, withCancel) {
     let result = false;
     document.getElementById('msgOk').onclick = () => { result = true; d.close(); };
     document.getElementById('msgCancel').onclick = () => d.close();
-    d.onclose = () => { render(); resolve(result); };
+    d.onclose = () => { if (restore) render(); resolve(result); };
     d.showModal();
   });
 }
-const askConfirm = (title, text) => showMessage(title, text, true);
+const askConfirm = (title, text) => showMessage(title, text, true, false);
 const showInfo = (title, text) => showMessage(title, text, false);
 
 async function showAccount(account) {
-  // Hanya SATU child webview hidup pada satu waktu supaya memori ringan.
-  // Sesi login tersimpan di folder data per akun, jadi pindah akun tidak logout.
+  // Webview tiap akun tetap hidup dan hanya disembunyikan saat pindah sheet,
+  // jadi posisi chat tetap dan halaman tidak reload.
   if (shownId === account.id) return;
   shownId = account.id;
   try {
@@ -147,23 +147,23 @@ function render() {
   document.getElementById('activeLabel').textContent = active ? active.label : 'Belum ada akun';
   document.getElementById('activeInfo').textContent = active
     ? `${active.platform} \u00b7 ${active.role || ''} \u00b7 login & chat di dalam Room Chat`
-    : 'Tambahkan akun Muse pertamamu';
+    : 'Klik Control Account untuk menambah akun';
   if (active) showAccount(active);
-  else invoke('close_account').catch(() => {});
+  else invoke('hide_account').catch(() => {});
 }
 
 const dialog = document.getElementById('addDialog');
-document.getElementById('addAccount').onclick = async () => {
+document.getElementById('navControl').onclick = async () => {
   // Child webview akun adalah lapisan native di atas halaman ini, jadi dialog
-  // di tengah jendela akan tertutup halaman akun. Tutup dulu webview-nya
-  // (sesi login tetap tersimpan), baru tampilkan dialog.
-  try { await invoke('close_account'); } catch (e) {}
+  // di tengah jendela akan tertutup halaman akun. Sembunyikan dulu webview-nya
+  // (tidak ditutup, jadi tidak reload), baru tampilkan dialog.
+  try { await invoke('hide_account'); } catch (e) {}
   shownId = null;
   document.getElementById('label').value = 'Muse-' + (accounts.filter(a => a.platform === 'Muse').length + 1);
   dialog.showModal();
 };
 document.getElementById('cancelAdd').onclick = () => dialog.close();
-// Batal / tekan Esc: buka lagi akun yang tadi ditutup untuk dialog.
+// Batal / tekan Esc: tampilkan lagi akun yang tadi disembunyikan untuk dialog.
 // Saat simpan, render() sudah membuka akun baru (shownId terisi), jadi tidak dobel.
 dialog.addEventListener('close', () => { if (!shownId) render(); });
 document.getElementById('saveAdd').onclick = () => {
@@ -179,7 +179,7 @@ document.getElementById('reload').onclick = () => invoke('reload_account').catch
 document.getElementById('logout').onclick = async () => {
   const active = accounts.find(a => a.id === activeId);
   if (!active) return;
-  if (!await askConfirm('Logout akun ini', 'Logout total ' + active.label + '? Seluruh sesi dan data lokal akun ini dihapus.')) return;
+  if (!await askConfirm('Logout akun ini', 'Logout total ' + active.label + '? Seluruh sesi dan data lokal akun ini dihapus.')) { render(); return; }
   try {
     await invoke('delete_account_data', { id: active.id });
     shownId = null;
@@ -188,14 +188,14 @@ document.getElementById('logout').onclick = async () => {
 };
 document.getElementById('remove').onclick = async () => {
   const active = accounts.find(a => a.id === activeId);
-  if (!active || !await askConfirm('Hapus akun', 'Hapus sheet ' + active.label + ' beserta data loginnya dari Mission Control?')) return;
-  try { await invoke('delete_account_data', { id: active.id }); } catch (e) { showInfo('Gagal', String(e)); }
+  if (!active) return;
+  if (!await askConfirm('Hapus akun', 'Hapus sheet ' + active.label + ' beserta data loginnya dari Mission Control?')) { render(); return; }
+  try { await invoke('delete_account_data', { id: active.id }); } catch (e) {}
   accounts = accounts.filter(a => a.id !== activeId);
   shownId = null;
   activeId = accounts[0] && accounts[0].id;
   save(); render();
 };
-document.getElementById('navControl').onclick = () => document.getElementById('addAccount').click();
 document.getElementById('navSetting').onclick = () => showInfo('Setting', 'Setting keamanan dashboard ada di hurrypotter.ai.id. Aplikasi desktop ini khusus Room Chat per akun.');
 render();
 </script>
