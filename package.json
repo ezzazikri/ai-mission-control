@@ -1,0 +1,13 @@
+{
+  "name": "ai-mission-control",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AI Mission Control desktop (Tauri 2) - Room Chat per akun",
+  "scripts": {
+    "tauri": "tauri",
+    "build": "tauri build --no-bundle"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}
