@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>AI Mission Control</title>
+<style>
+  *{box-sizing:border-box;margin:0;font-family:Segoe UI,system-ui,sans-serif}
+  body{display:flex;height:100vh;background:#101613;color:#eef3ee;overflow:hidden}
+  aside{width:270px;flex:none;background:#151d18;border-right:1px solid #26322a;display:flex;flex-direction:column}
+  .brand{padding:18px;border-bottom:1px solid #26322a}
+  .brand b{font-size:17px}.brand span{display:block;color:#93a698;font-size:12px;margin-top:3px}
+  nav{padding:12px;display:grid;gap:6px}
+  nav button,.account{width:100%;text-align:left;background:transparent;border:1px solid transparent;color:#dbe6dc;border-radius:10px;padding:11px 12px;cursor:pointer;font-size:14px}
+  nav button.active{background:#1e2b22;border-color:#2e4234}
+  .section{padding:8px 12px;color:#93a698;font-size:11px;letter-spacing:.12em;text-transform:uppercase}
+  #accounts{flex:1;overflow:auto;padding:0 12px;display:grid;gap:6px;align-content:start}
+  .account{background:#18211b;border-color:#26322a}
+  .account.active{border-color:#35e0a1;background:#1b2a20}
+  .account b{display:block;font-size:14px}.account span{color:#93a698;font-size:12px}
+  .add{margin:12px;padding:12px;border:0;border-radius:10px;background:#35e0a1;color:#07130c;font-weight:700;cursor:pointer}
+  main{flex:1;display:flex;flex-direction:column;min-width:0}
+  .topbar{height:58px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid #26322a;background:#151d18}
+  .topbar b{font-size:15px}.topbar span{color:#93a698;font-size:12px}
+  .topbar .spacer{flex:1}
+  .topbar button{background:#1e2b22;color:#dbe6dc;border:1px solid #2e4234;border-radius:8px;padding:8px 12px;cursor:pointer}
+  .topbar button.danger{color:#ffb4a2}
+  #views{flex:1;position:relative;background:#fff}
+  .empty{position:absolute;inset:0;display:grid;place-items:center;background:#101613;color:#93a698;text-align:center;padding:30px}
+  dialog{background:#18211b;color:#eef3ee;border:1px solid #2e4234;border-radius:14px;padding:22px;width:360px}
+  dialog::backdrop{background:rgba(0,0,0,.6)}
+  dialog h3{margin-bottom:14px}
+  dialog label{display:block;font-size:12px;color:#93a698;margin:12px 0 5px}
+  dialog input,dialog select{width:100%;padding:11px;border-radius:9px;border:1px solid #2e4234;background:#101613;color:#eef3ee}
+  .row{display:flex;gap:10px;margin-top:18px}
+  .row button{flex:1;padding:11px;border-radius:9px;border:1px solid #2e4234;background:#1e2b22;color:#eef3ee;cursor:pointer}
+  .row button.primary{background:#35e0a1;color:#07130c;font-weight:700;border:0}
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand"><b>AI Mission Control</b><span>Room Chat · login di dalam aplikasi</span></div>
+  <nav>
+    <button class="active" type="button">Room Chat</button>
+    <button type="button" id="navControl">Control Account</button>
+    <button type="button" id="navSetting">Setting</button>
+  </nav>
+  <div class="section">Akun</div>
+  <div id="accounts"></div>
+  <button class="add" id="addAccount" type="button">+ Tambah Akun</button>
+</aside>
+<main>
+  <div class="topbar">
+    <div><b id="activeLabel">Belum ada akun</b><br><span id="activeInfo">Tambahkan akun Muse pertamamu</span></div>
+    <div class="spacer"></div>
+    <button id="reload" type="button">Muat Ulang</button>
+    <button id="logout" type="button">Logout Akun Ini</button>
+    <button id="remove" class="danger" type="button">Hapus Akun</button>
+  </div>
+  <div id="views"><div class="empty" id="empty">Klik <b>&nbsp;+ Tambah Akun&nbsp;</b> untuk membuat sheet akun pertama.<br>Login dan chat dilakukan langsung di dalam Room Chat ini.</div></div>
+</main>
+
+<dialog id="addDialog">
+  <h3>Tambah akun</h3>
+  <label for="platform">Platform</label>
+  <select id="platform"><option>Muse</option><option>Claude</option><option>ChatGPT</option></select>
+  <label for="label">Label akun</label>
+  <input id="label" placeholder="Contoh: Muse-1">
+  <label for="role">Peran</label>
+  <input id="role" placeholder="Contoh: Coding">
+  <div class="row">
+    <button id="cancelAdd" type="button">Batal</button>
+    <button id="saveAdd" class="primary" type="button">Tambah &amp; Login</button>
+  </div>
+</dialog>
+
+<script>
+const urls = { Muse: 'https://muse.ai', Claude: 'https://claude.ai', ChatGPT: 'https://chatgpt.com' };
+const invoke = window.__TAURI__.core.invoke;
+let accounts = JSON.parse(localStorage.getItem('mcAccounts') || 'null');
+if (!accounts) {
+  accounts = [1,2,3,4,5].map(i => ({ id: 'muse-' + i, platform: 'Muse', label: 'Muse-' + i, role: i === 1 ? 'Otak utama' : 'Pekerja' }));
+  save();
+}
+let activeId = localStorage.getItem('mcActive') || (accounts[0] && accounts[0].id);
+let shownId = null;
+
+function save() {
+  localStorage.setItem('mcAccounts', JSON.stringify(accounts));
+  localStorage.setItem('mcActive', activeId || '');
+}
+function esc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+
+async function showAccount(account) {
+  // Hanya SATU child webview hidup pada satu waktu supaya memori ringan.
+  // Sesi login tersimpan di folder data per akun, jadi pindah akun tidak logout.
+  if (shownId === account.id) return;
+  shownId = account.id;
+  try {
+    await invoke('open_account', { id: account.id, url: urls[account.platform] || urls.Muse });
+  } catch (e) {
+    shownId = null;
+    alert('Gagal membuka akun: ' + e);
+  }
+}
+
+function render() {
+  const box = document.getElementById('accounts');
+  box.innerHTML = accounts.map(a =>
+    `<button class="account ${a.id===activeId?'active':''}" data-id="${esc(a.id)}" type="button"><b>${esc(a.label)}</b><span>${esc(a.platform)} \u00b7 ${esc(a.role || '')}</span></button>`
+  ).join('');
+  box.querySelectorAll('[data-id]').forEach(btn => btn.onclick = () => { activeId = btn.dataset.id; save(); render(); });
+
+  const active = accounts.find(a => a.id === activeId);
+  document.getElementById('empty').style.display = active ? 'none' : 'grid';
+  document.getElementById('activeLabel').textContent = active ? active.label : 'Belum ada akun';
+  document.getElementById('activeInfo').textContent = active
+    ? `${active.platform} \u00b7 ${active.role || ''} \u00b7 login & chat di dalam Room Chat`
+    : 'Tambahkan akun Muse pertamamu';
+  if (active) showAccount(active);
+  else invoke('close_account').catch(() => {});
+}
+
+const dialog = document.getElementById('addDialog');
+document.getElementById('addAccount').onclick = () => {
+  document.getElementById('label').value = 'Muse-' + (accounts.filter(a => a.platform === 'Muse').length + 1);
+  dialog.showModal();
+};
+document.getElementById('cancelAdd').onclick = () => dialog.close();
+document.getElementById('saveAdd').onclick = () => {
+  const platform = document.getElementById('platform').value;
+  const label = document.getElementById('label').value.trim() || platform;
+  const role = document.getElementById('role').value.trim();
+  const id = platform.toLowerCase() + '-' + Date.now().toString(36);
+  accounts.push({ id, platform, label, role });
+  activeId = id;
+  save(); dialog.close(); render();
+};
+document.getElementById('reload').onclick = () => invoke('reload_account').catch(() => {});
+document.getElementById('logout').onclick = async () => {
+  const active = accounts.find(a => a.id === activeId);
+  if (!active) return;
+  if (!confirm('Logout total ' + active.label + '? Seluruh sesi dan data lokal akun ini dihapus.')) return;
+  try {
+    await invoke('delete_account_data', { id: active.id });
+    shownId = null;
+    render();
+  } catch (e) { alert(e); }
+};
+document.getElementById('remove').onclick = async () => {
+  const active = accounts.find(a => a.id === activeId);
+  if (!active || !confirm('Hapus sheet ' + active.label + ' beserta data loginnya dari Mission Control?')) return;
+  try { await invoke('delete_account_data', { id: active.id }); } catch (e) { alert(e); }
+  accounts = accounts.filter(a => a.id !== activeId);
+  shownId = null;
+  activeId = accounts[0] && accounts[0].id;
+  save(); render();
+};
+document.getElementById('navControl').onclick = () => document.getElementById('addAccount').click();
+document.getElementById('navSetting').onclick = () => alert('Setting keamanan dashboard ada di hurrypotter.ai.id. Aplikasi desktop ini khusus Room Chat per akun.');
+render();
+</script>
+</body>
+</html>
