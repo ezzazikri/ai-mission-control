@@ -73,6 +73,15 @@
   </div>
 </dialog>
 
+<dialog id="msgDialog">
+  <h3 id="msgTitle">Info</h3>
+  <p id="msgText" style="color:#c7d4c9;line-height:1.5"></p>
+  <div class="row">
+    <button id="msgCancel" type="button">Batal</button>
+    <button id="msgOk" class="primary" type="button">OK</button>
+  </div>
+</dialog>
+
 <script>
 const urls = { Muse: 'https://muse.ai', Claude: 'https://claude.ai', ChatGPT: 'https://chatgpt.com' };
 const invoke = window.__TAURI__.core.invoke;
@@ -90,6 +99,29 @@ function save() {
 }
 function esc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 
+
+// Pengganti notifikasi bawaan WebView2: notifikasi itu muncul di belakang
+// child webview akun sehingga layar terasa macet. Dialog ini menutup webview
+// akun dulu, lalu membukanya lagi setelah dialog selesai.
+function showMessage(title, text, withCancel) {
+  return new Promise(async resolve => {
+    try { await invoke('close_account'); } catch (e) {}
+    shownId = null;
+    const d = document.getElementById('msgDialog');
+    document.getElementById('msgTitle').textContent = title;
+    document.getElementById('msgText').textContent = text;
+    document.getElementById('msgCancel').style.display = withCancel ? '' : 'none';
+    document.getElementById('msgOk').textContent = withCancel ? 'Ya, lanjutkan' : 'OK';
+    let result = false;
+    document.getElementById('msgOk').onclick = () => { result = true; d.close(); };
+    document.getElementById('msgCancel').onclick = () => d.close();
+    d.onclose = () => { render(); resolve(result); };
+    d.showModal();
+  });
+}
+const askConfirm = (title, text) => showMessage(title, text, true);
+const showInfo = (title, text) => showMessage(title, text, false);
+
 async function showAccount(account) {
   // Hanya SATU child webview hidup pada satu waktu supaya memori ringan.
   // Sesi login tersimpan di folder data per akun, jadi pindah akun tidak logout.
@@ -99,7 +131,7 @@ async function showAccount(account) {
     await invoke('open_account', { id: account.id, url: urls[account.platform] || urls.Muse });
   } catch (e) {
     shownId = null;
-    alert('Gagal membuka akun: ' + e);
+    showInfo('Gagal membuka akun', String(e));
   }
 }
 
@@ -121,11 +153,19 @@ function render() {
 }
 
 const dialog = document.getElementById('addDialog');
-document.getElementById('addAccount').onclick = () => {
+document.getElementById('addAccount').onclick = async () => {
+  // Child webview akun adalah lapisan native di atas halaman ini, jadi dialog
+  // di tengah jendela akan tertutup halaman akun. Tutup dulu webview-nya
+  // (sesi login tetap tersimpan), baru tampilkan dialog.
+  try { await invoke('close_account'); } catch (e) {}
+  shownId = null;
   document.getElementById('label').value = 'Muse-' + (accounts.filter(a => a.platform === 'Muse').length + 1);
   dialog.showModal();
 };
 document.getElementById('cancelAdd').onclick = () => dialog.close();
+// Batal / tekan Esc: buka lagi akun yang tadi ditutup untuk dialog.
+// Saat simpan, render() sudah membuka akun baru (shownId terisi), jadi tidak dobel.
+dialog.addEventListener('close', () => { if (!shownId) render(); });
 document.getElementById('saveAdd').onclick = () => {
   const platform = document.getElementById('platform').value;
   const label = document.getElementById('label').value.trim() || platform;
@@ -139,24 +179,24 @@ document.getElementById('reload').onclick = () => invoke('reload_account').catch
 document.getElementById('logout').onclick = async () => {
   const active = accounts.find(a => a.id === activeId);
   if (!active) return;
-  if (!confirm('Logout total ' + active.label + '? Seluruh sesi dan data lokal akun ini dihapus.')) return;
+  if (!await askConfirm('Logout akun ini', 'Logout total ' + active.label + '? Seluruh sesi dan data lokal akun ini dihapus.')) return;
   try {
     await invoke('delete_account_data', { id: active.id });
     shownId = null;
     render();
-  } catch (e) { alert(e); }
+  } catch (e) { showInfo('Gagal', String(e)); }
 };
 document.getElementById('remove').onclick = async () => {
   const active = accounts.find(a => a.id === activeId);
-  if (!active || !confirm('Hapus sheet ' + active.label + ' beserta data loginnya dari Mission Control?')) return;
-  try { await invoke('delete_account_data', { id: active.id }); } catch (e) { alert(e); }
+  if (!active || !await askConfirm('Hapus akun', 'Hapus sheet ' + active.label + ' beserta data loginnya dari Mission Control?')) return;
+  try { await invoke('delete_account_data', { id: active.id }); } catch (e) { showInfo('Gagal', String(e)); }
   accounts = accounts.filter(a => a.id !== activeId);
   shownId = null;
   activeId = accounts[0] && accounts[0].id;
   save(); render();
 };
 document.getElementById('navControl').onclick = () => document.getElementById('addAccount').click();
-document.getElementById('navSetting').onclick = () => alert('Setting keamanan dashboard ada di hurrypotter.ai.id. Aplikasi desktop ini khusus Room Chat per akun.');
+document.getElementById('navSetting').onclick = () => showInfo('Setting', 'Setting keamanan dashboard ada di hurrypotter.ai.id. Aplikasi desktop ini khusus Room Chat per akun.');
 render();
 </script>
 </body>
