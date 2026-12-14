@@ -63,6 +63,15 @@ fn close_account_webview(app: &AppHandle) {
     if let Some(webview) = app.get_webview(ACCOUNT_WEBVIEW_LABEL) {
         let _ = webview.close();
     }
+    // Penutupan webview di Windows berjalan async: labelnya masih terdaftar
+    // sesaat. Tunggu sampai benar-benar hilang supaya membuka webview baru
+    // dengan label yang sama tidak gagal "already exists".
+    for _ in 0..60 {
+        if app.get_webview(ACCOUNT_WEBVIEW_LABEL).is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
 }
 
 /// Buka situs akun di dalam jendela aplikasi (child webview di area Room Chat).
@@ -136,21 +145,30 @@ async fn delete_account_data(
     state: State<'_, AppState>,
     id: String,
 ) -> Result<(), String> {
-    let is_active = state
-        .active_account
-        .lock()
-        .unwrap()
-        .as_deref()
-        .map(|active| active == id)
-        .unwrap_or(false);
-    if is_active {
-        close_account_webview(&app);
-        *state.active_account.lock().unwrap() = None;
-    }
+    // Selalu tutup webview akun: hanya satu yang hidup, dan folder datanya
+    // terkunci selama webview itu masih terbuka (os error 32 di Windows).
+    close_account_webview(&app);
+    *state.active_account.lock().unwrap() = None;
     let dir = account_data_dir(&app, &id)?;
     if dir.exists() {
-        std::fs::remove_dir_all(&dir)
-            .map_err(|e| format!("Data akun gagal dihapus (mungkin masih terkunci): {e}"))?;
+        // Proses WebView2 butuh waktu melepas kunci file setelah webview
+        // ditutup, jadi coba hapus berulang sampai sekitar 5 detik.
+        let mut last_err = None;
+        for _ in 0..20 {
+            match std::fs::remove_dir_all(&dir) {
+                Ok(()) => {
+                    last_err = None;
+                    break;
+                }
+                Err(e) => {
+                    last_err = Some(e);
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                }
+            }
+        }
+        if let Some(e) = last_err {
+            return Err(format!("Data akun gagal dihapus (mungkin masih terkunci): {e}"));
+        }
     }
     Ok(())
 }
