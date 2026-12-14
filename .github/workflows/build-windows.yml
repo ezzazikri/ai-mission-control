@@ -1,0 +1,39 @@
+name: Build Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Ambil kode
+        uses: actions/checkout@v4
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install Tauri CLI
+        run: npm install
+
+      - name: Build exe portable (tanpa installer)
+        run: npx tauri build --no-bundle
+
+      - name: Upload exe sebagai artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Mission-Control-Windows
+          path: src-tauri/target/release/ai-mission-control.exe
+          if-no-files-found: error
