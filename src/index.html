@@ -12,11 +12,13 @@
   nav{padding:12px;display:grid;gap:6px}
   nav button,.account{width:100%;text-align:left;background:transparent;border:1px solid transparent;color:#dbe6dc;border-radius:10px;padding:11px 12px;cursor:pointer;font-size:14px}
   nav button.active{background:#1e2b22;border-color:#2e4234}
+  nav button.add{color:#35e0a1;font-weight:700}
   .section{padding:8px 12px;color:#93a698;font-size:11px;letter-spacing:.12em;text-transform:uppercase}
   #accounts{flex:1;overflow:auto;padding:0 12px;display:grid;gap:6px;align-content:start}
   .account{background:#18211b;border-color:#26322a}
   .account.active{border-color:#35e0a1;background:#1b2a20}
-  .account b{display:block;font-size:14px}.account span{color:#93a698;font-size:12px}
+  .account b{display:block;font-size:14px}.account span{color:#93a698;font-size:12px;display:block}
+  .account .mail{color:#35e0a1;word-break:break-all}
   main{flex:1;display:flex;flex-direction:column;min-width:0}
   .topbar{height:58px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid #26322a;background:#151d18}
   .topbar b{font-size:15px}.topbar span{color:#93a698;font-size:12px}
@@ -33,15 +35,33 @@
   .row{display:flex;gap:10px;margin-top:18px}
   .row button{flex:1;padding:11px;border-radius:9px;border:1px solid #2e4234;background:#1e2b22;color:#eef3ee;cursor:pointer}
   .row button.primary{background:#35e0a1;color:#07130c;font-weight:700;border:0}
+  /* Panel Email OTP */
+  #emailPanel{flex:1;overflow:auto;background:#101613;padding:22px;display:none}
+  .emailWrap{max-width:640px;margin:0 auto;display:grid;gap:14px}
+  .card{background:#151d18;border:1px solid #26322a;border-radius:14px;padding:18px}
+  .card h3{font-size:15px;margin-bottom:6px}
+  .card p{color:#93a698;font-size:13px;line-height:1.55}
+  .card label{display:block;font-size:12px;color:#93a698;margin:12px 0 5px}
+  .card input,.card select{width:100%;padding:11px;border-radius:9px;border:1px solid #2e4234;background:#101613;color:#eef3ee}
+  .btnRow{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+  .btnRow button{padding:11px 16px;border-radius:9px;border:1px solid #2e4234;background:#1e2b22;color:#eef3ee;cursor:pointer;font-size:14px}
+  .btnRow button.primary{background:#35e0a1;color:#07130c;font-weight:700;border:0}
+  .btnRow button:disabled{opacity:.45;cursor:default}
+  .btnRow button.small{padding:7px 11px;font-size:12px;color:#93a698}
+  .bigMail{font-size:19px;font-weight:700;color:#35e0a1;word-break:break-all;margin:6px 0}
+  .bigCode{font-size:40px;font-weight:800;letter-spacing:6px;color:#35e0a1;margin:8px 0}
+  .status{font-size:13px;color:#93a698;margin-top:12px;line-height:1.5;min-height:18px}
+  .status.err{color:#ffb4a2}
+  .status.ok{color:#35e0a1}
 </style>
 </head>
 <body>
 <aside>
-  <div class="brand"><b>AI Mission Control</b><span>Room Chat · login di dalam aplikasi</span></div>
+  <div class="brand"><b>AI Mission Control</b><span>Room Chat · Email · login di dalam aplikasi</span></div>
   <nav>
-    <button class="active" type="button">Room Chat</button>
-    <button type="button" id="navControl">Control Account</button>
-    <button type="button" id="navSetting">Setting</button>
+    <button type="button" id="navRoom" class="active">Room Chat</button>
+    <button type="button" id="navEmail">Email</button>
+    <button type="button" id="navAdd" class="add">+ Tambah Akun</button>
   </nav>
   <div class="section">Akun</div>
   <div id="accounts"></div>
@@ -50,21 +70,70 @@
   <div class="topbar">
     <div><b id="activeLabel">Belum ada akun</b><br><span id="activeInfo">Tambahkan akun Muse pertamamu</span></div>
     <div class="spacer"></div>
+    <button id="editSheet" type="button">Edit Sheet</button>
     <button id="reload" type="button">Muat Ulang</button>
     <button id="logout" type="button">Logout Akun Ini</button>
     <button id="remove" class="danger" type="button">Hapus Akun</button>
   </div>
-  <div id="views"><div class="empty" id="empty">Klik <b>&nbsp;Control Account&nbsp;</b> untuk membuat sheet akun pertama.<br>Login dan chat dilakukan langsung di dalam Room Chat ini.</div></div>
+  <div id="views"><div class="empty" id="empty">Klik <b>&nbsp;+ Tambah Akun&nbsp;</b> untuk membuat sheet akun pertama.<br>Login dan chat dilakukan langsung di dalam Room Chat ini.</div></div>
+
+  <div id="emailPanel">
+    <div class="emailWrap">
+      <div class="card" id="apiKeyCard">
+        <h3>Hubungkan ke Email OTP</h3>
+        <p>Panel ini terhubung ke inbox.hurrypotter.ai.id. Buat API key di dashboard inbox (panel "API buat Bot"), lalu tempel di sini sekali saja. Setelah itu aplikasi bisa membuat alamat email dan menunggu kode OTP untuk sheet yang aktif.</p>
+        <label for="apiKeyInput">API key</label>
+        <input id="apiKeyInput" placeholder="otp_..." autocomplete="off">
+        <div class="btnRow">
+          <button id="saveApiKey" class="primary" type="button">Simpan API Key</button>
+        </div>
+        <div class="status" id="apiKeyStatus"></div>
+      </div>
+
+      <div class="card" id="otpCard" style="display:none">
+        <h3>Email untuk sheet aktif</h3>
+        <p id="otpSheetInfo">-</p>
+        <div class="bigMail" id="otpEmail">Belum ada email terkait</div>
+        <div class="btnRow">
+          <button id="copyEmail" type="button">Salin Email</button>
+          <button id="fillEmail" type="button">Isi ke Halaman</button>
+        </div>
+
+        <label for="domainSelect">Domain</label>
+        <select id="domainSelect"></select>
+        <div class="btnRow">
+          <button id="createEmail" class="primary" type="button">Buat Email</button>
+        </div>
+
+        <label>Kode OTP</label>
+        <div class="bigCode" id="otpCode" style="display:none">------</div>
+        <p id="otpMeta"></p>
+        <div class="btnRow">
+          <button id="waitCode" class="primary" type="button">Tunggu Kode</button>
+          <button id="copyCode" type="button" style="display:none">Salin Kode</button>
+          <button id="fillCode" type="button" style="display:none">Isi Kode</button>
+          <button id="openLink" type="button" style="display:none">Buka Link di Sheet Ini</button>
+        </div>
+        <div class="status" id="otpStatus"></div>
+        <div class="btnRow">
+          <button id="changeApiKey" class="small" type="button">Ganti API Key</button>
+          <button id="removeApiKey" class="small" type="button">Hapus API Key</button>
+        </div>
+      </div>
+    </div>
+  </div>
 </main>
 
 <dialog id="addDialog">
-  <h3>Tambah akun</h3>
+  <h3 id="dialogTitle">Tambah akun</h3>
   <label for="platform">Platform</label>
   <select id="platform"><option>Muse</option><option>Claude</option><option>ChatGPT</option></select>
   <label for="label">Label akun</label>
   <input id="label" placeholder="Contoh: Muse-1">
   <label for="role">Peran</label>
   <input id="role" placeholder="Contoh: Coding">
+  <label for="sheetEmail">Email terkait (opsional)</label>
+  <input id="sheetEmail" placeholder="Contoh: rizky4821@autodc.web.id" autocomplete="off">
   <div class="row">
     <button id="cancelAdd" type="button">Batal</button>
     <button id="saveAdd" class="primary" type="button">Tambah &amp; Login</button>
@@ -83,19 +152,25 @@
 <script>
 const urls = { Muse: 'https://muse.ai', Claude: 'https://claude.ai', ChatGPT: 'https://chatgpt.com' };
 const invoke = window.__TAURI__.core.invoke;
+const OTP_BASE = 'https://inbox.hurrypotter.ai.id';
 let accounts = JSON.parse(localStorage.getItem('mcAccounts') || 'null');
 if (!accounts) {
-  accounts = [1,2,3,4,5].map(i => ({ id: 'muse-' + i, platform: 'Muse', label: 'Muse-' + i, role: i === 1 ? 'Otak utama' : 'Pekerja' }));
+  accounts = [1,2,3,4,5].map(i => ({ id: 'muse-' + i, platform: 'Muse', label: 'Muse-' + i, role: i === 1 ? 'Otak utama' : 'Pekerja', email: '' }));
   save();
 }
+// Data lama belum punya field email: lengkapi default-nya.
+accounts.forEach(a => { if (typeof a.email !== 'string') a.email = ''; });
 let activeId = localStorage.getItem('mcActive') || (accounts[0] && accounts[0].id);
 let shownId = null;
+let viewMode = 'room'; // 'room' | 'email'
+let editingId = null;
 
 function save() {
   localStorage.setItem('mcAccounts', JSON.stringify(accounts));
   localStorage.setItem('mcActive', activeId || '');
 }
 function esc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+const activeAccount = () => accounts.find(a => a.id === activeId);
 
 
 // Pengganti notifikasi bawaan WebView2: notifikasi itu muncul di belakang
@@ -138,46 +213,102 @@ async function showAccount(account) {
 function render() {
   const box = document.getElementById('accounts');
   box.innerHTML = accounts.map(a =>
-    `<button class="account ${a.id===activeId?'active':''}" data-id="${esc(a.id)}" type="button"><b>${esc(a.label)}</b><span>${esc(a.platform)} \u00b7 ${esc(a.role || '')}</span></button>`
+    `<button class="account ${a.id===activeId?'active':''}" data-id="${esc(a.id)}" type="button"><b>${esc(a.label)}</b><span>${esc(a.platform)} \u00b7 ${esc(a.role || '')}</span>${a.email ? `<span class="mail">${esc(a.email)}</span>` : ''}</button>`
   ).join('');
   box.querySelectorAll('[data-id]').forEach(btn => btn.onclick = () => { activeId = btn.dataset.id; save(); render(); });
 
-  const active = accounts.find(a => a.id === activeId);
+  document.getElementById('navRoom').classList.toggle('active', viewMode === 'room');
+  document.getElementById('navEmail').classList.toggle('active', viewMode === 'email');
+
+  const active = activeAccount();
+  const inEmail = viewMode === 'email';
+  document.getElementById('views').style.display = inEmail ? 'none' : '';
+  document.getElementById('emailPanel').style.display = inEmail ? 'block' : 'none';
   document.getElementById('empty').style.display = active ? 'none' : 'grid';
+  if (inEmail) {
+    document.getElementById('activeLabel').textContent = 'Email OTP';
+    document.getElementById('activeInfo').textContent = active
+      ? `Sheet aktif: ${active.label} \u00b7 ${active.platform}`
+      : 'Belum ada sheet aktif';
+    // Sembunyikan webview akun (tidak ditutup, tidak reload) selama panel Email tampil.
+    if (shownId) { shownId = null; invoke('hide_account').catch(() => {}); }
+    renderEmailPanel();
+    return;
+  }
   document.getElementById('activeLabel').textContent = active ? active.label : 'Belum ada akun';
   document.getElementById('activeInfo').textContent = active
     ? `${active.platform} \u00b7 ${active.role || ''} \u00b7 login & chat di dalam Room Chat`
-    : 'Klik Control Account untuk menambah akun';
+    : 'Klik + Tambah Akun untuk menambah akun';
   if (active) showAccount(active);
   else invoke('hide_account').catch(() => {});
 }
 
+function setView(mode) {
+  viewMode = mode;
+  render();
+  if (mode === 'email') loadDomains();
+}
+document.getElementById('navRoom').onclick = () => setView('room');
+document.getElementById('navEmail').onclick = () => setView('email');
+
+// --- Dialog tambah / edit sheet ---
 const dialog = document.getElementById('addDialog');
-document.getElementById('navControl').onclick = async () => {
+async function openSheetDialog(edit) {
   // Child webview akun adalah lapisan native di atas halaman ini, jadi dialog
   // di tengah jendela akan tertutup halaman akun. Sembunyikan dulu webview-nya
   // (tidak ditutup, jadi tidak reload), baru tampilkan dialog.
   try { await invoke('hide_account'); } catch (e) {}
   shownId = null;
-  document.getElementById('label').value = 'Muse-' + (accounts.filter(a => a.platform === 'Muse').length + 1);
+  editingId = edit ? edit.id : null;
+  document.getElementById('dialogTitle').textContent = edit ? 'Edit sheet' : 'Tambah akun';
+  document.getElementById('saveAdd').textContent = edit ? 'Simpan' : 'Tambah & Login';
+  document.getElementById('platform').value = edit ? edit.platform : 'Muse';
+  document.getElementById('label').value = edit
+    ? edit.label
+    : 'Muse-' + (accounts.filter(a => a.platform === 'Muse').length + 1);
+  document.getElementById('role').value = edit ? (edit.role || '') : '';
+  document.getElementById('sheetEmail').value = edit ? (edit.email || '') : '';
   dialog.showModal();
+}
+document.getElementById('navAdd').onclick = () => openSheetDialog(null);
+document.getElementById('editSheet').onclick = () => {
+  const active = activeAccount();
+  if (active) openSheetDialog(active);
 };
 document.getElementById('cancelAdd').onclick = () => dialog.close();
 // Batal / tekan Esc: tampilkan lagi akun yang tadi disembunyikan untuk dialog.
-// Saat simpan, render() sudah membuka akun baru (shownId terisi), jadi tidak dobel.
+// Saat simpan, render() sudah membuka akun yang aktif (shownId terisi), jadi tidak dobel.
 dialog.addEventListener('close', () => { if (!shownId) render(); });
-document.getElementById('saveAdd').onclick = () => {
+document.getElementById('saveAdd').onclick = async () => {
   const platform = document.getElementById('platform').value;
   const label = document.getElementById('label').value.trim() || platform;
   const role = document.getElementById('role').value.trim();
+  const email = document.getElementById('sheetEmail').value.trim().toLowerCase();
+  if (editingId) {
+    const acc = accounts.find(a => a.id === editingId);
+    if (acc) {
+      const platformChanged = acc.platform !== platform;
+      acc.platform = platform;
+      acc.label = label;
+      acc.role = role;
+      acc.email = email;
+      save(); dialog.close(); render();
+      // Platform berubah: muat URL platform baru di sheet yang sama.
+      if (platformChanged && acc.id === activeId) {
+        try { await invoke('navigate_account', { url: urls[platform] || urls.Muse }); } catch (e) {}
+      }
+      return;
+    }
+  }
   const id = platform.toLowerCase() + '-' + Date.now().toString(36);
-  accounts.push({ id, platform, label, role });
+  accounts.push({ id, platform, label, role, email });
   activeId = id;
-  save(); dialog.close(); render();
+  save(); dialog.close();
+  setView('room');
 };
 document.getElementById('reload').onclick = () => invoke('reload_account').catch(() => {});
 document.getElementById('logout').onclick = async () => {
-  const active = accounts.find(a => a.id === activeId);
+  const active = activeAccount();
   if (!active) return;
   if (!await askConfirm('Logout akun ini', 'Logout total ' + active.label + '? Seluruh sesi dan data lokal akun ini dihapus.')) { render(); return; }
   try {
@@ -187,7 +318,7 @@ document.getElementById('logout').onclick = async () => {
   } catch (e) { showInfo('Gagal', String(e)); }
 };
 document.getElementById('remove').onclick = async () => {
-  const active = accounts.find(a => a.id === activeId);
+  const active = activeAccount();
   if (!active) return;
   if (!await askConfirm('Hapus akun', 'Hapus sheet ' + active.label + ' beserta data loginnya dari Mission Control?')) { render(); return; }
   try { await invoke('delete_account_data', { id: active.id }); } catch (e) {}
@@ -196,7 +327,242 @@ document.getElementById('remove').onclick = async () => {
   activeId = accounts[0] && accounts[0].id;
   save(); render();
 };
-document.getElementById('navSetting').onclick = () => showInfo('Setting', 'Setting keamanan dashboard ada di hurrypotter.ai.id. Aplikasi desktop ini khusus Room Chat per akun.');
+
+// --- Panel Email OTP ---
+let otpSince = 0;          // awal jendela pencarian kode (epoch ms)
+let lastOtp = null;        // {otp, links, from, subject, receivedAt}
+let waitAbort = null;      // AbortController polling Tunggu Kode
+let domainsLoaded = false;
+
+const getApiKey = () => localStorage.getItem('mcOtpApiKey') || '';
+function otpStatus(text, cls) {
+  const el = document.getElementById('otpStatus');
+  el.textContent = text || '';
+  el.className = 'status' + (cls ? ' ' + cls : '');
+}
+
+async function otpFetch(path, opts) {
+  let res;
+  try {
+    res = await fetch(OTP_BASE + path, {
+      ...opts,
+      headers: {
+        'x-api-key': getApiKey(),
+        ...(opts && opts.body ? { 'content-type': 'application/json' } : {}),
+      },
+    });
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw e;
+    throw new Error('Tidak bisa menghubungi server Email OTP. Cek koneksi internetmu.');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) throw new Error('API key ditolak server. Buat API key baru di dashboard inbox lalu tempel ulang di sini.');
+  return { status: res.status, data };
+}
+
+function renderEmailPanel() {
+  const hasKey = Boolean(getApiKey());
+  document.getElementById('apiKeyCard').style.display = hasKey ? 'none' : '';
+  document.getElementById('otpCard').style.display = hasKey ? '' : 'none';
+  const active = activeAccount();
+  document.getElementById('otpSheetInfo').textContent = active
+    ? `Sheet aktif: ${active.label} \u00b7 ${active.platform}${active.role ? ' \u00b7 ' + active.role : ''}`
+    : 'Belum ada sheet aktif. Tambah akun dulu lewat + Tambah Akun.';
+  document.getElementById('otpEmail').textContent = active && active.email
+    ? active.email
+    : 'Belum ada email terkait';
+  const hasEmail = Boolean(active && active.email);
+  document.getElementById('copyEmail').disabled = !hasEmail;
+  document.getElementById('fillEmail').disabled = !hasEmail;
+  document.getElementById('createEmail').disabled = !active;
+  document.getElementById('waitCode').disabled = !hasEmail && !waitAbort;
+}
+
+async function loadDomains() {
+  const select = document.getElementById('domainSelect');
+  const preferred = localStorage.getItem('mcOtpDomain') || '';
+  const fallback = ['hurrypotter.ai.id', 'autodc.web.id'];
+  let domains = fallback.map(d => ({ domain: d }));
+  if (getApiKey()) {
+    try {
+      const { data } = await otpFetch('/api/inbox/api/domains');
+      if (data.ok && Array.isArray(data.domains) && data.domains.length) domains = data.domains;
+    } catch (e) {
+      otpStatus(e.message, 'err');
+    }
+  }
+  select.innerHTML = domains.map(d =>
+    `<option value="${esc(d.domain)}">@${esc(d.domain)}${d.mxActive === false ? ' (belum terhubung)' : ''}</option>`
+  ).join('');
+  if (domains.some(d => d.domain === preferred)) select.value = preferred;
+  domainsLoaded = true;
+}
+document.getElementById('domainSelect').addEventListener('change', e => {
+  localStorage.setItem('mcOtpDomain', e.target.value);
+});
+
+document.getElementById('saveApiKey').onclick = async () => {
+  const key = document.getElementById('apiKeyInput').value.trim();
+  const status = document.getElementById('apiKeyStatus');
+  if (!key) { status.textContent = 'Tempel API key-nya dulu.'; status.className = 'status err'; return; }
+  localStorage.setItem('mcOtpApiKey', key);
+  document.getElementById('apiKeyInput').value = '';
+  status.textContent = '';
+  renderEmailPanel();
+  await loadDomains();
+  otpStatus('API key tersimpan. Panel Email OTP siap dipakai.', 'ok');
+};
+document.getElementById('changeApiKey').onclick = () => {
+  document.getElementById('apiKeyCard').style.display = '';
+  document.getElementById('otpCard').style.display = 'none';
+  document.getElementById('apiKeyInput').focus();
+};
+document.getElementById('removeApiKey').onclick = () => {
+  localStorage.removeItem('mcOtpApiKey');
+  otpStatus('');
+  renderEmailPanel();
+};
+
+async function copyText(text, label) {
+  try {
+    await navigator.clipboard.writeText(text);
+    otpStatus(label + ' disalin.', 'ok');
+  } catch (e) {
+    otpStatus('Gagal menyalin otomatis. Salin manual: ' + text, 'err');
+  }
+}
+document.getElementById('copyEmail').onclick = () => {
+  const active = activeAccount();
+  if (active && active.email) copyText(active.email, 'Email');
+};
+
+document.getElementById('createEmail').onclick = async () => {
+  const active = activeAccount();
+  if (!active) return;
+  const btn = document.getElementById('createEmail');
+  btn.disabled = true;
+  otpStatus('Membuat alamat email...');
+  try {
+    const domain = document.getElementById('domainSelect').value || 'hurrypotter.ai.id';
+    localStorage.setItem('mcOtpDomain', domain);
+    const { data } = await otpFetch('/api/inbox/api/addresses', {
+      method: 'POST',
+      body: JSON.stringify({ domain, format: 'name-number', label: active.label }),
+    });
+    if (!data.ok || !data.created || !data.created[0]) {
+      throw new Error('Server gagal membuat alamat email. Coba lagi.');
+    }
+    active.email = data.created[0].address;
+    otpSince = Date.now();
+    lastOtp = null;
+    save();
+    render();
+    otpStatus('Email dibuat dan terhubung ke sheet ' + active.label + ': ' + active.email, 'ok');
+  } catch (e) {
+    otpStatus(e.message, 'err');
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+document.getElementById('fillEmail').onclick = async () => {
+  const active = activeAccount();
+  if (!active || !active.email) return;
+  otpSince = Date.now();
+  try {
+    await invoke('fill_account', { kind: 'email', value: active.email });
+  } catch (e) {
+    otpStatus('Gagal mengisi otomatis: ' + e + ' Salin emailnya lalu tempel manual.', 'err');
+    return;
+  }
+  setView('room');
+};
+
+function showOtpResult(hit) {
+  lastOtp = hit;
+  const codeEl = document.getElementById('otpCode');
+  if (hit.otp) {
+    codeEl.textContent = hit.otp;
+    codeEl.style.display = '';
+    document.getElementById('copyCode').style.display = '';
+    document.getElementById('fillCode').style.display = '';
+  } else {
+    codeEl.style.display = 'none';
+    document.getElementById('copyCode').style.display = 'none';
+    document.getElementById('fillCode').style.display = 'none';
+  }
+  document.getElementById('openLink').style.display =
+    hit.links && hit.links.length ? '' : 'none';
+  const when = hit.receivedAt
+    ? new Date(hit.receivedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    : '';
+  document.getElementById('otpMeta').textContent =
+    [hit.from, hit.subject, when && ('masuk ' + when)].filter(Boolean).join(' \u00b7 ');
+}
+
+document.getElementById('waitCode').onclick = async () => {
+  const btn = document.getElementById('waitCode');
+  if (waitAbort) { waitAbort.abort(); return; } // tombol yang sama jadi Batal
+  const active = activeAccount();
+  if (!active || !active.email) return;
+  const since = otpSince || (Date.now() - 5 * 60 * 1000);
+  const deadline = Date.now() + 3 * 60 * 1000;
+  waitAbort = new AbortController();
+  btn.textContent = 'Batalkan';
+  otpStatus('Menunggu kode masuk ke ' + active.email + ' ...');
+  try {
+    for (;;) {
+      const { status, data } = await otpFetch(
+        '/api/inbox/wait?address=' + encodeURIComponent(active.email) +
+        '&since=' + since + '&timeout=25',
+        { signal: waitAbort.signal },
+      );
+      if (data.ok) {
+        showOtpResult(data);
+        otpStatus(data.otp
+          ? 'Kode masuk. Tap Isi Kode, lalu verifikasi di halaman akun.'
+          : 'Email masuk, tapi isinya link verifikasi. Tap Buka Link di Sheet Ini.', 'ok');
+        break;
+      }
+      if (status !== 408) throw new Error('Server menjawab tidak seperti yang diharapkan. Coba lagi.');
+      if (Date.now() >= deadline) {
+        otpStatus('Belum ada kode masuk dalam 3 menit. Pastikan tombol kirim kode di halaman akun sudah diklik, lalu coba lagi.', 'err');
+        break;
+      }
+    }
+  } catch (e) {
+    if (e && e.name === 'AbortError') otpStatus('Menunggu kode dibatalkan.');
+    else otpStatus(e.message, 'err');
+  } finally {
+    waitAbort = null;
+    btn.textContent = 'Tunggu Kode';
+    renderEmailPanel();
+  }
+};
+document.getElementById('copyCode').onclick = () => {
+  if (lastOtp && lastOtp.otp) copyText(lastOtp.otp, 'Kode OTP');
+};
+document.getElementById('fillCode').onclick = async () => {
+  if (!lastOtp || !lastOtp.otp) return;
+  try {
+    await invoke('fill_account', { kind: 'code', value: lastOtp.otp });
+  } catch (e) {
+    otpStatus('Gagal mengisi otomatis: ' + e + ' Salin kodenya lalu tempel manual.', 'err');
+    return;
+  }
+  setView('room');
+};
+document.getElementById('openLink').onclick = async () => {
+  if (!lastOtp || !lastOtp.links || !lastOtp.links[0]) return;
+  try {
+    await invoke('open_link_in_account', { url: lastOtp.links[0] });
+  } catch (e) {
+    otpStatus('Gagal membuka link di sheet ini: ' + e, 'err');
+    return;
+  }
+  setView('room');
+};
+
 render();
 </script>
 </body>
