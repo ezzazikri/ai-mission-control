@@ -283,6 +283,141 @@ async fn delete_account_data(
     Ok(())
 }
 
+/// Webview akun yang sedang aktif, bila sudah pernah dibuat.
+fn active_account_webview(app: &AppHandle, state: &State<'_, AppState>) -> Result<tauri::Webview, String> {
+    let active = state
+        .active_account
+        .lock()
+        .unwrap()
+        .clone()
+        .ok_or_else(|| "Belum ada sheet aktif".to_string())?;
+    let label = account_label(&active)?;
+    app.get_webview(&label)
+        .ok_or_else(|| "Sheet akun belum dibuka".to_string())
+}
+
+/// Muat URL platform baru di sheet aktif (dipakai saat platform sheet diedit).
+/// Hanya situs platform yang dikenal yang diizinkan.
+#[tauri::command]
+async fn navigate_account(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    url: String,
+) -> Result<(), String> {
+    let parsed: tauri::Url = url
+        .parse()
+        .map_err(|_| format!("URL tidak valid: {url}"))?;
+    match parsed.host_str() {
+        Some("muse.ai") | Some("claude.ai") | Some("chatgpt.com") => {}
+        _ => return Err(format!("Situs tidak diizinkan: {url}")),
+    }
+    let webview = active_account_webview(&app, &state)?;
+    let quoted = serde_json::to_string(&url).map_err(|e| e.to_string())?;
+    webview
+        .eval(format!("window.location.href = {quoted};"))
+        .map_err(|e| format!("Gagal memuat halaman platform: {e}"))
+}
+
+/// Buka link verifikasi email di sheet aktif. Host apa pun diizinkan,
+/// tapi hanya https, supaya sesi hasil verifikasi nyangkut di sheet ini.
+#[tauri::command]
+async fn open_link_in_account(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    url: String,
+) -> Result<(), String> {
+    let parsed: tauri::Url = url
+        .parse()
+        .map_err(|_| format!("URL tidak valid: {url}"))?;
+    if parsed.scheme() != "https" {
+        return Err("Link verifikasi harus https".to_string());
+    }
+    let webview = active_account_webview(&app, &state)?;
+    let quoted = serde_json::to_string(&url).map_err(|e| e.to_string())?;
+    webview
+        .eval(format!("window.location.href = {quoted};"))
+        .map_err(|e| format!("Gagal membuka link verifikasi: {e}"))
+}
+
+/// Isi kolom email atau kolom kode OTP di halaman sheet aktif.
+/// kind = "email" | "code". Memakai native value setter supaya framework
+/// halaman (React dsb.) menyadari perubahan nilainya, lalu dispatch
+/// event input/change.
+#[tauri::command]
+async fn fill_account(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    kind: String,
+    value: String,
+) -> Result<(), String> {
+    if kind != "email" && kind != "code" {
+        return Err(format!("Jenis isian tidak dikenal: {kind}"));
+    }
+    let webview = active_account_webview(&app, &state)?;
+    // Kutip value sebagai string JSON yang aman untuk disisipkan ke script.
+    let quoted = serde_json::to_string(&value).map_err(|e| e.to_string())?;
+    let script = r#"
+(function () {
+  var kind = __KIND__;
+  var value = __VALUE__;
+  function visible(el) {
+    return el && !el.disabled && !el.readOnly &&
+      (el.offsetParent !== null || el.getClientRects().length > 0);
+  }
+  function setVal(el, val) {
+    var proto = el.tagName === 'TEXTAREA'
+      ? window.HTMLTextAreaElement.prototype
+      : window.HTMLInputElement.prototype;
+    var desc = Object.getOwnPropertyDescriptor(proto, 'value');
+    if (desc && desc.set) desc.set.call(el, val);
+    else el.value = val;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function firstVisible(selectors) {
+    for (var i = 0; i < selectors.length; i++) {
+      var els = document.querySelectorAll(selectors[i]);
+      for (var j = 0; j < els.length; j++) {
+        if (visible(els[j])) return els[j];
+      }
+    }
+    return null;
+  }
+  if (kind === 'email') {
+    var emailEl = firstVisible([
+      'input[type="email"]',
+      'input[autocomplete="email"]',
+      'input[name*="email" i]',
+      'input[placeholder*="email" i]'
+    ]);
+    if (emailEl) { emailEl.focus(); setVal(emailEl, value); }
+    return;
+  }
+  // kind === 'code': satu kolom kode, atau deretan kotak per karakter.
+  var codeEl = firstVisible([
+    'input[autocomplete="one-time-code"]',
+    'input[name*="code" i]',
+    'input[name*="otp" i]',
+    'input[placeholder*="code" i]',
+    'input[placeholder*="otp" i]'
+  ]);
+  if (codeEl) { codeEl.focus(); setVal(codeEl, value); return; }
+  var boxes = Array.prototype.slice.call(
+    document.querySelectorAll('input[maxlength="1"]')
+  ).filter(visible);
+  if (boxes.length >= value.length && boxes.length >= 4) {
+    boxes[0].focus();
+    for (var k = 0; k < value.length; k++) setVal(boxes[k], value[k]);
+  }
+})();
+"#
+    .replace("__KIND__", &serde_json::to_string(&kind).map_err(|e| e.to_string())?)
+    .replace("__VALUE__", &quoted);
+    webview
+        .eval(script)
+        .map_err(|e| format!("Gagal mengisi halaman akun: {e}"))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -296,7 +431,10 @@ pub fn run() {
             open_account,
             hide_account,
             reload_account,
-            delete_account_data
+            delete_account_data,
+            navigate_account,
+            open_link_in_account,
+            fill_account
         ])
         .on_window_event(|window, event| {
             // Semua webview akun mengikuti resize jendela agar tetap pas di
