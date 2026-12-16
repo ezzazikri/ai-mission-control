@@ -127,7 +127,7 @@
 <dialog id="addDialog">
   <h3 id="dialogTitle">Tambah akun</h3>
   <label for="platform">Platform</label>
-  <select id="platform"><option>Muse</option><option>Claude</option><option>ChatGPT</option></select>
+  <select id="platform"><option>Muse</option><option>Claude</option><option>ChatGPT</option><option>DeepSeek</option><option>Gemini</option></select>
   <label for="label">Label akun</label>
   <input id="label" placeholder="Contoh: Muse-1">
   <label for="role">Peran</label>
@@ -150,7 +150,7 @@
 </dialog>
 
 <script>
-const urls = { Muse: 'https://muse.ai', Claude: 'https://claude.ai', ChatGPT: 'https://chatgpt.com' };
+const urls = { Muse: 'https://muse.ai', Claude: 'https://claude.ai', ChatGPT: 'https://chatgpt.com', DeepSeek: 'https://chat.deepseek.com', Gemini: 'https://gemini.google.com' };
 const invoke = window.__TAURI__.core.invoke;
 const OTP_BASE = 'https://inbox.hurrypotter.ai.id';
 let accounts = JSON.parse(localStorage.getItem('mcAccounts') || 'null');
