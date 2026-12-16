@@ -176,7 +176,7 @@ async fn open_account(
         .map_err(|_| format!("URL tidak valid: {url}"))?;
     // Hanya izinkan situs platform yang dikenal, bukan URL sembarang.
     match parsed.host_str() {
-        Some("muse.ai") | Some("claude.ai") | Some("chatgpt.com") => {}
+        Some("muse.ai") | Some("claude.ai") | Some("chatgpt.com") | Some("chat.deepseek.com") | Some("gemini.google.com") => {}
         _ => return Err(format!("Situs tidak diizinkan: {url}")),
     }
 
@@ -308,7 +308,7 @@ async fn navigate_account(
         .parse()
         .map_err(|_| format!("URL tidak valid: {url}"))?;
     match parsed.host_str() {
-        Some("muse.ai") | Some("claude.ai") | Some("chatgpt.com") => {}
+        Some("muse.ai") | Some("claude.ai") | Some("chatgpt.com") | Some("chat.deepseek.com") | Some("gemini.google.com") => {}
         _ => return Err(format!("Situs tidak diizinkan: {url}")),
     }
     let webview = active_account_webview(&app, &state)?;
