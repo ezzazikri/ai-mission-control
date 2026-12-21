@@ -209,6 +209,60 @@ async fn open_account(
     Ok(())
 }
 
+/// Tidurkan satu akun: catat URL terakhirnya, lalu tutup webview-nya
+/// supaya RAM/CPU bebas. Sesi login tetap tersimpan di folder datanya,
+/// jadi membangunkan lagi tidak perlu login ulang.
+#[tauri::command]
+async fn sleep_account(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Option<String>, String> {
+    let label = account_label(&id)?;
+    let last_url = app
+        .get_webview(&label)
+        .and_then(|webview| webview.url().ok())
+        .map(|url| url.to_string());
+    close_account_webview(&app, &label);
+    let mut active = state.active_account.lock().unwrap();
+    if active.as_deref() == Some(id.as_str()) {
+        *active = None;
+    }
+    Ok(last_url)
+}
+
+/// Total memori (RSS, MB) proses aplikasi + semua proses anaknya
+/// (proses WebView2 per akun). Dipakai indikator memori di sidebar.
+#[tauri::command]
+async fn memory_usage_mb() -> Result<f64, String> {
+    let mut sys = sysinfo::System::new();
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    let own = sysinfo::get_current_pid().map_err(|e| e.to_string())?;
+    // Kumpulkan pid sendiri + semua keturunannya.
+    let mut wanted = std::collections::HashSet::new();
+    wanted.insert(own);
+    loop {
+        let mut grew = false;
+        for (pid, process) in sys.processes() {
+            if let Some(parent) = process.parent() {
+                if wanted.contains(&parent) && !wanted.contains(pid) {
+                    wanted.insert(*pid);
+                    grew = true;
+                }
+            }
+        }
+        if !grew {
+            break;
+        }
+    }
+    let bytes: u64 = wanted
+        .iter()
+        .filter_map(|pid| sys.process(*pid))
+        .map(|process| process.memory())
+        .sum();
+    Ok(bytes as f64 / 1_048_576.0)
+}
+
 /// Sembunyikan webview akun aktif (untuk dialog di frontend).
 /// Webview tidak ditutup, jadi menampilkannya lagi tidak reload.
 #[tauri::command]
@@ -429,6 +483,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             open_account,
+            sleep_account,
+            memory_usage_mb,
             hide_account,
             reload_account,
             delete_account_data,
