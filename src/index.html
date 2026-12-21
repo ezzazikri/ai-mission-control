@@ -23,6 +23,7 @@
   .account .grow{flex:1;min-width:0;text-align:left}
   .account .dot{flex:none;width:9px;height:9px;border-radius:50%;background:#46564b}
   .account .dot.on{background:#35e0a1}
+  .account .dot.done{background:#3b82f6;box-shadow:0 0 8px #3b82f6}
   .account .mini{flex:none;background:transparent;border:1px solid #2e4234;color:#93a698;border-radius:7px;width:27px;height:27px;cursor:pointer;font-size:13px;padding:0}
   .account .mini.on{color:#35e0a1;border-color:#35e0a1}
   .account.dragging{opacity:.45}
@@ -191,6 +192,7 @@ accounts.forEach(a => {
 });
 // Akun yang webview-nya sedang hidup; sisanya tidur (hemat RAM/CPU).
 const awake = new Set();
+const doneUnread = new Set(); // agent baru selesai, lampu biru
 const lastUsed = new Map();
 let sleepMinutes = Number(localStorage.getItem('mcSleepMinutes') ?? '30');
 let activeId = localStorage.getItem('mcActive') || (accounts[0] && accounts[0].id);
@@ -244,7 +246,7 @@ async function showAccount(account) {
   const restore = account.lastUrl && /^https:\/\//.test(account.lastUrl)
     ? account.lastUrl : (urls[account.platform] || urls.Muse);
   try {
-    await invoke('open_account', { id: account.id, url: awake.has(account.id) ? (urls[account.platform] || urls.Muse) : restore });
+    await invoke('open_account', { id: account.id, label: account.label, url: awake.has(account.id) ? (urls[account.platform] || urls.Muse) : restore });
     awake.add(account.id);
     renderAccountList();
   } catch (e) {
@@ -277,7 +279,7 @@ function renderAccountList() {
     (a.label + ' ' + a.platform + ' ' + (a.role || '') + ' ' + a.email).toLowerCase().includes(query));
   box.innerHTML = list.map(a => `
     <div class="account ${a.id===activeId?'active':''}" data-id="${esc(a.id)}" draggable="${query ? 'false' : 'true'}" title="Seret untuk memindah posisi">
-      <span class="dot ${awake.has(a.id) ? 'on' : ''}" title="${awake.has(a.id) ? 'Hidup' : 'Tidur'}"></span>
+      <span class="dot ${a.id===activeId ? 'on' : (doneUnread.has(a.id) ? 'done' : (awake.has(a.id) ? 'on' : ''))}" title="${a.id===activeId ? 'Sheet aktif' : (doneUnread.has(a.id) ? 'Agent baru selesai menjawab' : (awake.has(a.id) ? 'Hidup' : 'Tidur'))}"></span>
       <div class="grow"><b>${esc(a.label)}</b><span>${esc(a.platform)} \u00b7 ${esc(a.role || '')}${awake.has(a.id) ? '' : ' \u00b7 tidur'}</span>${a.email ? `<span class="mail">${esc(a.email)}</span>` : ''}</div>
       <button class="mini ${a.pinned ? 'on' : ''}" data-pin="${esc(a.id)}" type="button" title="Pin di atas (tetap tidur otomatis)">\u{1F4CC}</button>
       <button class="mini" data-restart="${esc(a.id)}" type="button" title="Restart sheet">\u21BB</button>
@@ -286,7 +288,7 @@ function renderAccountList() {
   box.querySelectorAll('.account[data-id]').forEach(row => {
     row.onclick = e => {
       if (e.target.closest('button')) return;
-      activeId = row.dataset.id; keepAsleepId = null; save(); render();
+      activeId = row.dataset.id; doneUnread.delete(activeId); keepAsleepId = null; save(); render();
     };
     row.ondragstart = e => {
       row.classList.add('dragging');
@@ -316,7 +318,7 @@ function renderAccountList() {
     const acc = accounts.find(a => a.id === btn.dataset.power);
     if (!acc) return;
     if (awake.has(acc.id)) { await sleepAccount(acc); render(); }
-    else { activeId = acc.id; keepAsleepId = null; save(); setView('room'); }
+    else { activeId = acc.id; doneUnread.delete(activeId); keepAsleepId = null; save(); setView('room'); }
   });
   box.querySelectorAll('[data-restart]').forEach(btn => btn.onclick = async () => {
     const acc = accounts.find(a => a.id === btn.dataset.restart);
@@ -500,12 +502,20 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
     const at = list.findIndex(a => a.id === activeId);
     const next = list[(at + 1) % list.length];
-    if (next) { activeId = next.id; keepAsleepId = null; save(); setView('room'); }
+    if (next) { activeId = next.id; doneUnread.delete(activeId); keepAsleepId = null; save(); setView('room'); }
   } else if (/^[1-9]$/.test(e.key)) {
     const target = list[Number(e.key) - 1];
-    if (target) { e.preventDefault(); activeId = target.id; keepAsleepId = null; save(); setView('room'); }
+    if (target) { e.preventDefault(); activeId = target.id; doneUnread.delete(activeId); keepAsleepId = null; save(); setView('room'); }
   }
 });
+
+// Lampu biru: agent di sheet lain baru selesai menjawab (tanpa popup).
+if (window.__TAURI__ && window.__TAURI__.event) {
+  window.__TAURI__.event.listen('account-done', event => {
+    const id = event.payload;
+    if (id && id !== activeId) { doneUnread.add(id); renderAccountList(); }
+  });
+}
 
 // --- Panel Email OTP ---
 let otpSince = 0;          // awal jendela pencarian kode (epoch ms)
