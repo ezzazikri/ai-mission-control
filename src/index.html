@@ -19,6 +19,18 @@
   .account.active{border-color:#35e0a1;background:#1b2a20}
   .account b{display:block;font-size:14px}.account span{color:#93a698;font-size:12px;display:block}
   .account .mail{color:#35e0a1;word-break:break-all}
+  .account{display:flex;align-items:center;gap:6px}
+  .account .grow{flex:1;min-width:0;text-align:left}
+  .account .dot{flex:none;width:9px;height:9px;border-radius:50%;background:#46564b}
+  .account .dot.on{background:#35e0a1}
+  .account .mini{flex:none;background:transparent;border:1px solid #2e4234;color:#93a698;border-radius:7px;width:27px;height:27px;cursor:pointer;font-size:13px;padding:0}
+  .account .mini.on{color:#35e0a1;border-color:#35e0a1}
+  .account.dragging{opacity:.45}
+  .account.dragover{border-color:#35e0a1}
+  .sideTools{padding:0 12px 8px;display:grid;gap:6px}
+  .sideTools input,.sideTools select{width:100%;padding:9px 11px;border-radius:9px;border:1px solid #2e4234;background:#101613;color:#eef3ee;font-size:13px}
+  .sideTools button{width:100%;padding:9px;border-radius:9px;border:1px solid #2e4234;background:#1e2b22;color:#dbe6dc;cursor:pointer;font-size:13px}
+  .sideFoot{padding:10px 14px;border-top:1px solid #26322a;color:#93a698;font-size:12px}
   main{flex:1;display:flex;flex-direction:column;min-width:0}
   .topbar{height:58px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid #26322a;background:#151d18}
   .topbar b{font-size:15px}.topbar span{color:#93a698;font-size:12px}
@@ -64,13 +76,26 @@
     <button type="button" id="navAdd" class="add">+ Tambah Akun</button>
   </nav>
   <div class="section">Akun</div>
+  <div class="sideTools">
+    <input id="searchAccount" placeholder="Cari akun..." autocomplete="off">
+    <select id="sleepTimer" title="Tidur otomatis akun yang tidak dipakai">
+      <option value="0">Tidur otomatis: mati</option>
+      <option value="15">Tidur otomatis: 15 menit</option>
+      <option value="30">Tidur otomatis: 30 menit</option>
+      <option value="60">Tidur otomatis: 60 menit</option>
+    </select>
+    <button id="sleepOthers" type="button">Tidurkan semua kecuali aktif</button>
+  </div>
   <div id="accounts"></div>
+  <div class="sideFoot" id="memInfo">Memori: -</div>
 </aside>
 <main>
   <div class="topbar">
     <div><b id="activeLabel">Belum ada akun</b><br><span id="activeInfo">Tambahkan akun Muse pertamamu</span></div>
     <div class="spacer"></div>
     <button id="editSheet" type="button">Edit Sheet</button>
+    <button id="powerActive" type="button">Tidurkan</button>
+    <button id="restartActive" type="button">Restart</button>
     <button id="reload" type="button">Muat Ulang</button>
     <button id="logout" type="button">Logout Akun Ini</button>
     <button id="remove" class="danger" type="button">Hapus Akun</button>
@@ -159,10 +184,19 @@ if (!accounts) {
   save();
 }
 // Data lama belum punya field email: lengkapi default-nya.
-accounts.forEach(a => { if (typeof a.email !== 'string') a.email = ''; });
+accounts.forEach(a => {
+  if (typeof a.email !== 'string') a.email = '';
+  if (typeof a.pinned !== 'boolean') a.pinned = false;
+  if (typeof a.lastUrl !== 'string') a.lastUrl = '';
+});
+// Akun yang webview-nya sedang hidup; sisanya tidur (hemat RAM/CPU).
+const awake = new Set();
+const lastUsed = new Map();
+let sleepMinutes = Number(localStorage.getItem('mcSleepMinutes') ?? '30');
 let activeId = localStorage.getItem('mcActive') || (accounts[0] && accounts[0].id);
 let shownId = null;
 let viewMode = 'room'; // 'room' | 'email'
+let keepAsleepId = null; // akun aktif yang sengaja ditidurkan, jangan bangunkan otomatis
 let editingId = null;
 
 function save() {
@@ -197,25 +231,103 @@ function showMessage(title, text, withCancel, restore = true) {
 const askConfirm = (title, text) => showMessage(title, text, true, false);
 const showInfo = (title, text) => showMessage(title, text, false);
 
+function sortedAccounts() {
+  // Akun ter-pin tampil di atas; urutan manual dipertahankan di tiap grup.
+  return [...accounts.filter(a => a.pinned), ...accounts.filter(a => !a.pinned)];
+}
 async function showAccount(account) {
-  // Webview tiap akun tetap hidup dan hanya disembunyikan saat pindah sheet,
-  // jadi posisi chat tetap dan halaman tidak reload.
-  if (shownId === account.id) return;
+  // Webview akun yang hidup hanya disembunyikan saat pindah sheet (tidak
+  // reload). Akun yang tidur dibangunkan ke halaman terakhirnya.
+  lastUsed.set(account.id, Date.now());
+  if (shownId === account.id && awake.has(account.id)) return;
   shownId = account.id;
+  const restore = account.lastUrl && /^https:\/\//.test(account.lastUrl)
+    ? account.lastUrl : (urls[account.platform] || urls.Muse);
   try {
-    await invoke('open_account', { id: account.id, url: urls[account.platform] || urls.Muse });
+    await invoke('open_account', { id: account.id, url: awake.has(account.id) ? (urls[account.platform] || urls.Muse) : restore });
+    awake.add(account.id);
+    renderAccountList();
   } catch (e) {
     shownId = null;
     showInfo('Gagal membuka akun', String(e));
   }
 }
+async function sleepAccount(account) {
+  if (!awake.has(account.id)) return;
+  try {
+    const lastUrl = await invoke('sleep_account', { id: account.id });
+    if (lastUrl) account.lastUrl = lastUrl;
+  } catch (e) {}
+  awake.delete(account.id);
+  if (shownId === account.id) shownId = null;
+  if (account.id === activeId) keepAsleepId = account.id;
+  save();
+}
+async function restartAccount(account) {
+  await sleepAccount(account);
+  if (account.id === activeId) keepAsleepId = null;
+  if (account.id === activeId && viewMode === 'room') { shownId = null; render(); }
+  else renderAccountList();
+}
 
-function render() {
+function renderAccountList() {
   const box = document.getElementById('accounts');
-  box.innerHTML = accounts.map(a =>
-    `<button class="account ${a.id===activeId?'active':''}" data-id="${esc(a.id)}" type="button"><b>${esc(a.label)}</b><span>${esc(a.platform)} \u00b7 ${esc(a.role || '')}</span>${a.email ? `<span class="mail">${esc(a.email)}</span>` : ''}</button>`
-  ).join('');
-  box.querySelectorAll('[data-id]').forEach(btn => btn.onclick = () => { activeId = btn.dataset.id; save(); render(); });
+  const query = (document.getElementById('searchAccount').value || '').trim().toLowerCase();
+  const list = sortedAccounts().filter(a => !query ||
+    (a.label + ' ' + a.platform + ' ' + (a.role || '') + ' ' + a.email).toLowerCase().includes(query));
+  box.innerHTML = list.map(a => `
+    <div class="account ${a.id===activeId?'active':''}" data-id="${esc(a.id)}" draggable="${query ? 'false' : 'true'}" title="Seret untuk memindah posisi">
+      <span class="dot ${awake.has(a.id) ? 'on' : ''}" title="${awake.has(a.id) ? 'Hidup' : 'Tidur'}"></span>
+      <div class="grow"><b>${esc(a.label)}</b><span>${esc(a.platform)} \u00b7 ${esc(a.role || '')}${awake.has(a.id) ? '' : ' \u00b7 tidur'}</span>${a.email ? `<span class="mail">${esc(a.email)}</span>` : ''}</div>
+      <button class="mini ${a.pinned ? 'on' : ''}" data-pin="${esc(a.id)}" type="button" title="Pin di atas (tetap tidur otomatis)">\u{1F4CC}</button>
+      <button class="mini" data-restart="${esc(a.id)}" type="button" title="Restart sheet">\u21BB</button>
+      <button class="mini ${awake.has(a.id) ? 'on' : ''}" data-power="${esc(a.id)}" type="button" title="${awake.has(a.id) ? 'Tidurkan' : 'Bangunkan'}">\u23FB</button>
+    </div>`).join('') || '<div class="section">Tidak ada akun cocok</div>';
+  box.querySelectorAll('.account[data-id]').forEach(row => {
+    row.onclick = e => {
+      if (e.target.closest('button')) return;
+      activeId = row.dataset.id; keepAsleepId = null; save(); render();
+    };
+    row.ondragstart = e => {
+      row.classList.add('dragging');
+      e.dataTransfer.setData('text/plain', row.dataset.id);
+      e.dataTransfer.effectAllowed = 'move';
+    };
+    row.ondragend = () => row.classList.remove('dragging');
+    row.ondragover = e => { e.preventDefault(); row.classList.add('dragover'); };
+    row.ondragleave = () => row.classList.remove('dragover');
+    row.ondrop = e => {
+      e.preventDefault();
+      row.classList.remove('dragover');
+      const dragId = e.dataTransfer.getData('text/plain');
+      const from = accounts.findIndex(a => a.id === dragId);
+      const to = accounts.findIndex(a => a.id === row.dataset.id);
+      if (from < 0 || to < 0 || from === to) return;
+      const [moved] = accounts.splice(from, 1);
+      accounts.splice(to, 0, moved);
+      save(); renderAccountList();
+    };
+  });
+  box.querySelectorAll('[data-pin]').forEach(btn => btn.onclick = () => {
+    const acc = accounts.find(a => a.id === btn.dataset.pin);
+    if (acc) { acc.pinned = !acc.pinned; save(); renderAccountList(); }
+  });
+  box.querySelectorAll('[data-power]').forEach(btn => btn.onclick = async () => {
+    const acc = accounts.find(a => a.id === btn.dataset.power);
+    if (!acc) return;
+    if (awake.has(acc.id)) { await sleepAccount(acc); render(); }
+    else { activeId = acc.id; keepAsleepId = null; save(); setView('room'); }
+  });
+  box.querySelectorAll('[data-restart]').forEach(btn => btn.onclick = async () => {
+    const acc = accounts.find(a => a.id === btn.dataset.restart);
+    if (acc) await restartAccount(acc);
+  });
+  const active = activeAccount();
+  document.getElementById('powerActive').textContent =
+    active && awake.has(active.id) ? 'Tidurkan' : 'Bangunkan';
+}
+function render() {
+  renderAccountList();
 
   document.getElementById('navRoom').classList.toggle('active', viewMode === 'room');
   document.getElementById('navEmail').classList.toggle('active', viewMode === 'email');
@@ -224,7 +336,12 @@ function render() {
   const inEmail = viewMode === 'email';
   document.getElementById('views').style.display = inEmail ? 'none' : '';
   document.getElementById('emailPanel').style.display = inEmail ? 'block' : 'none';
-  document.getElementById('empty').style.display = active ? 'none' : 'grid';
+  const activeAsleep = active && !awake.has(active.id) && shownId !== active.id;
+  document.getElementById('empty').style.display = (!active || activeAsleep) ? 'grid' : 'none';
+  if (activeAsleep) {
+    document.getElementById('empty').innerHTML =
+      'Sheet <b>&nbsp;' + esc(active.label) + '&nbsp;</b> sedang tidur untuk menghemat memori.<br>Klik tombol Bangunkan di atas atau nama akunnya di sidebar.';
+  }
   if (inEmail) {
     document.getElementById('activeLabel').textContent = 'Email OTP';
     document.getElementById('activeInfo').textContent = active
@@ -239,7 +356,7 @@ function render() {
   document.getElementById('activeInfo').textContent = active
     ? `${active.platform} \u00b7 ${active.role || ''} \u00b7 login & chat di dalam Room Chat`
     : 'Klik + Tambah Akun untuk menambah akun';
-  if (active) showAccount(active);
+  if (active && active.id !== keepAsleepId) showAccount(active);
   else invoke('hide_account').catch(() => {});
 }
 
@@ -327,6 +444,68 @@ document.getElementById('remove').onclick = async () => {
   activeId = accounts[0] && accounts[0].id;
   save(); render();
 };
+
+document.getElementById('powerActive').onclick = async () => {
+  const active = activeAccount();
+  if (!active) return;
+  if (awake.has(active.id)) { await sleepAccount(active); render(); }
+  else { keepAsleepId = null; render(); }
+};
+document.getElementById('restartActive').onclick = async () => {
+  const active = activeAccount();
+  if (active) await restartAccount(active);
+};
+document.getElementById('searchAccount').addEventListener('input', renderAccountList);
+const sleepTimerSelect = document.getElementById('sleepTimer');
+sleepTimerSelect.value = String(sleepMinutes);
+sleepTimerSelect.onchange = () => {
+  sleepMinutes = Number(sleepTimerSelect.value);
+  localStorage.setItem('mcSleepMinutes', String(sleepMinutes));
+};
+document.getElementById('sleepOthers').onclick = async () => {
+  for (const acc of accounts) {
+    if (acc.id !== activeId) await sleepAccount(acc);
+  }
+  render();
+};
+// Tidur otomatis: akun hidup yang bukan aktif dan lama tidak dibuka.
+setInterval(async () => {
+  if (!sleepMinutes) return;
+  const limit = sleepMinutes * 60 * 1000;
+  let changed = false;
+  for (const acc of accounts) {
+    if (acc.id === activeId || !awake.has(acc.id)) continue;
+    if (Date.now() - (lastUsed.get(acc.id) || 0) > limit) {
+      await sleepAccount(acc);
+      changed = true;
+    }
+  }
+  if (changed) renderAccountList();
+}, 60000);
+// Indikator memori total aplikasi + proses WebView2 akun.
+async function refreshMemory() {
+  try {
+    const mb = await invoke('memory_usage_mb');
+    document.getElementById('memInfo').textContent =
+      'Memori: ' + Math.round(mb) + ' MB \u00b7 ' + awake.size + ' akun hidup';
+  } catch (e) {}
+}
+refreshMemory();
+setInterval(refreshMemory, 10000);
+// Pintasan keyboard: Ctrl+1..9 pindah akun, Ctrl+Tab akun berikutnya.
+document.addEventListener('keydown', e => {
+  if (!e.ctrlKey || e.altKey) return;
+  const list = sortedAccounts();
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    const at = list.findIndex(a => a.id === activeId);
+    const next = list[(at + 1) % list.length];
+    if (next) { activeId = next.id; keepAsleepId = null; save(); setView('room'); }
+  } else if (/^[1-9]$/.test(e.key)) {
+    const target = list[Number(e.key) - 1];
+    if (target) { e.preventDefault(); activeId = target.id; keepAsleepId = null; save(); setView('room'); }
+  }
+});
 
 // --- Panel Email OTP ---
 let otpSince = 0;          // awal jendela pencarian kode (epoch ms)
