@@ -4,6 +4,7 @@ use std::sync::Mutex;
 use tauri::{
     AppHandle, LogicalPosition, LogicalSize, Manager, State, WebviewUrl, Window, WindowEvent,
 };
+use tauri::Emitter;
 
 /// Lebar sidebar dan tinggi topbar di frontend (src/index.html), dalam piksel logis.
 /// Child webview akun diposisikan tepat di area kanan bawah topbar.
@@ -14,6 +15,43 @@ const TOPBAR_HEIGHT: f64 = 58.0;
 /// Webview tiap akun tetap hidup dan hanya disembunyikan saat pindah sheet,
 /// jadi posisi chat tetap dan halaman tidak reload.
 const ACCOUNT_LABEL_PREFIX: &str = "account-";
+
+/// Pengamat "agent selesai menjawab" yang disuntikkan ke halaman akun.
+/// Mendeteksi tombol Stop (sedang menjawab) lalu hilangnya, atau teks yang
+/// tumbuh lalu berhenti berubah. Saat selesai, judul dokumen diubah sesaat
+/// menjadi penanda MC_DONE_... yang ditangkap callback Rust untuk notifikasi.
+const DONE_WATCHER_SCRIPT: &str = r#"
+(function () {
+  if (window.__mcDoneWatcher) return;
+  window.__mcDoneWatcher = true;
+  var wasBusy = false, busyStartLen = 0, lastLen = 0, lastChange = Date.now(), grew = false;
+  function busyNow() {
+    var els = document.querySelectorAll(
+      'button[aria-label*="stop" i], [data-testid*="stop" i], button[aria-label*="berhenti" i]');
+    for (var i = 0; i < els.length; i++) {
+      if (els[i].offsetParent !== null || els[i].getClientRects().length > 0) return true;
+    }
+    return false;
+  }
+  function done() {
+    var original = document.title;
+    document.title = 'MC_DONE_' + Date.now();
+    setTimeout(function () { document.title = original; }, 700);
+  }
+  setInterval(function () {
+    try {
+      var len = (document.body && document.body.innerText || '').length;
+      var busy = busyNow();
+      if (busy && !wasBusy) busyStartLen = len;
+      if (wasBusy && !busy && len > busyStartLen + 20) { done(); grew = false; }
+      if (len > lastLen + 200) { grew = true; lastChange = Date.now(); }
+      if (grew && !busy && Date.now() - lastChange > 8000) { done(); grew = false; }
+      lastLen = len;
+      wasBusy = busy;
+    } catch (e) {}
+  }, 2000);
+})();
+"#;
 
 #[derive(Default)]
 struct AppState {
@@ -170,6 +208,7 @@ async fn open_account(
     state: State<'_, AppState>,
     id: String,
     url: String,
+    label: Option<String>,
 ) -> Result<(), String> {
     let parsed: tauri::Url = url
         .parse()
@@ -197,8 +236,17 @@ async fn open_account(
         let data_dir = account_data_dir(&app, &id)?;
         std::fs::create_dir_all(&data_dir)
             .map_err(|e| format!("Folder data akun gagal dibuat: {e}"))?;
+        let notify_label = id.clone();
+        let notify_app = app.clone();
         let builder = tauri::webview::WebviewBuilder::new(label, WebviewUrl::External(parsed))
             .data_directory(data_dir)
+            .initialization_script(DONE_WATCHER_SCRIPT)
+            .on_document_title_changed(move |_webview, title| {
+                if title.starts_with("MC_DONE_") {
+                    // Tanpa popup: frontend menyalakan lampu biru di sheet ini.
+                    let _ = notify_app.emit("account-done", notify_label.clone());
+                }
+            })
             .auto_resize();
         window
             .add_child(builder, position, size)
